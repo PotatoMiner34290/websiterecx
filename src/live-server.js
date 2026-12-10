@@ -20,17 +20,27 @@ let boundPort = 0
 let currentCode = ''
 
 function lanAddress () {
+  return addresses()[0]?.ip || '127.0.0.1'
+}
+
+function addresses () {
+  const out = []
   const interfaces = os.networkInterfaces()
-  let fallback = '127.0.0.1'
   for (const name of Object.keys(interfaces)) {
     for (const net of interfaces[name] || []) {
-      if (net.family === 'IPv4' && !net.internal) {
-        if (/^192\.168\.|^10\.|^172\.(1[6-9]|2\d|3[01])\./.test(net.address)) return net.address
-        fallback = net.address
-      }
+      if (net.family !== 'IPv4' || net.internal) continue
+      if (net.address.startsWith('169.254.')) continue
+      out.push({ ip: net.address, iface: name })
     }
   }
-  return fallback
+  // WiFi and wired links first, tunnels/VMs last
+  const score = (entry) => {
+    if (/^wi-?fi/i.test(entry.iface)) return 0
+    if (/ethernet/i.test(entry.iface)) return 1
+    if (/^192\.168\.|^10\./.test(entry.ip)) return 2
+    return 3
+  }
+  return out.sort((a, b) => score(a) - score(b))
 }
 
 function serveFile (res, filePath) {
@@ -50,7 +60,14 @@ function serveFile (res, filePath) {
 
 function start (code) {
   currentCode = code
-  if (server) return Promise.resolve({ port: boundPort, code, lan: `http://${lanAddress()}:${boundPort}/w/${code}` })
+  if (server) {
+    return Promise.resolve({
+      port: boundPort,
+      code,
+      lan: `http://${lanAddress()}:${boundPort}/w/${code}`,
+      addresses: addresses().map((entry) => ({ ...entry, url: `http://${entry.ip}:${boundPort}/w/${code}` }))
+    })
+  }
 
   return new Promise((resolve, reject) => {
     server = http.createServer((req, res) => {
@@ -86,7 +103,12 @@ function start (code) {
     server.on('error', reject)
     server.listen(0, '0.0.0.0', () => {
       boundPort = server.address().port
-      resolve({ port: boundPort, code, lan: `http://${lanAddress()}:${boundPort}/w/${code}` })
+      resolve({
+        port: boundPort,
+        code,
+        lan: `http://${lanAddress()}:${boundPort}/w/${code}`,
+        addresses: addresses().map((entry) => ({ ...entry, url: `http://${entry.ip}:${boundPort}/w/${code}` }))
+      })
     })
   })
 }
@@ -107,4 +129,4 @@ function port () {
   return boundPort
 }
 
-module.exports = { start, stop, link, lanAddress, port }
+module.exports = { start, stop, link, lanAddress, addresses, port }

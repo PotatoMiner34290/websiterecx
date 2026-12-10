@@ -213,6 +213,7 @@ const live = {
   raf: 0,
   geoTimer: 0,
   viewers: new Map(),
+  addresses: [],
   pinned: false,
   starting: false
 }
@@ -230,8 +231,36 @@ function setShareLive () {
   $('#share-active').hidden = false
   $('#share-link').value = live.link
   $('#share-public-hint').textContent =
-    'Friends on the same network can use the link above. For friends elsewhere, start a tunnel — it needs cloudflared installed.'
+    'Phone won\'t open the link? Try another address below, or start a tunnel so it works over the internet.'
+  populateAddresses()
   updateViewerCount()
+}
+
+function populateAddresses () {
+  const select = $('#share-addr')
+  const list = live.addresses || []
+
+  if (list.length < 2) {
+    select.hidden = true
+    return
+  }
+
+  select.innerHTML = ''
+  for (const entry of list) {
+    const option = document.createElement('option')
+    option.value = entry.url
+    option.textContent = `${entry.ip}  (${entry.iface})`
+    option.selected = entry.url === live.link
+    select.appendChild(option)
+  }
+  select.hidden = false
+}
+
+function pickAddress (url) {
+  if (!url) return
+  live.link = url
+  $('#share-link').value = url
+  $('#share-mode').textContent = 'Local network'
 }
 
 function updateViewerCount () {
@@ -249,7 +278,7 @@ async function ensureCode () {
     if (!started || !started.ok) throw new Error(started?.error || 'Could not start the local server')
     live.code = code
     live.link = started.lan
-    return
+    return started
   }
   throw new Error('Could not reserve a room code')
 }
@@ -379,8 +408,9 @@ async function startLive () {
 
   try {
     let ready = false
+    let started = null
     for (let attempt = 0; attempt < 4 && !ready; attempt += 1) {
-      await ensureCode()
+      started = await ensureCode()
       try {
         await connectPartyPeer()
         ready = true
@@ -407,6 +437,9 @@ async function startLive () {
     live.display = display
     live.active = true
     live.stream = await buildCroppedStream(display)
+
+    live.addresses = Array.isArray(started.addresses) ? started.addresses : []
+    if (live.addresses.length) live.link = started.lan || live.addresses[0].url
 
     live.pinned = await api.window.setAlwaysOnTop(true)
     btnPin.classList.toggle('on', Boolean(live.pinned))
@@ -488,11 +521,13 @@ async function copyLink () {
 
 $('#share-copy-link').addEventListener('click', copyLink)
 $('#live-copy').addEventListener('click', copyLink)
+$('#share-addr').addEventListener('change', (event) => pickAddress(event.target.value))
 
 $('#share-public').addEventListener('click', async () => {
   const btn = $('#share-public')
   btn.disabled = true
-  btn.textContent = 'Opening tunnel…'
+  btn.textContent = 'Setting up tunnel…'
+  $('#share-public-hint').textContent = 'First run downloads a small relay helper, then gives you a public link.'
   const result = await api.live.tunnel()
   btn.disabled = false
   btn.textContent = 'Get an internet link (tunnel)'
@@ -505,7 +540,8 @@ $('#share-public').addEventListener('click', async () => {
   live.link = `${result.url}/w/${live.code}`
   $('#share-link').value = live.link
   $('#share-mode').textContent = 'Internet (tunnel)'
-  $('#share-public-hint').textContent = 'That link works anywhere. Anyone with it can watch.'
+  $('#share-addr').hidden = true
+  $('#share-public-hint').textContent = 'That link works anywhere, including over mobile data.'
   showToast('Public link ready', 3000)
 })
 

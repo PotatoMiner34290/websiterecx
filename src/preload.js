@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('webrecx', {
   live: {
     start: (code) => ipcRenderer.invoke('live:start', { code }),
     stop: () => ipcRenderer.invoke('live:stop'),
+    addresses: () => ipcRenderer.invoke('live:addresses'),
     tunnel: () => ipcRenderer.invoke('live:tunnel')
   },
 

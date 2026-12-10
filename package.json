@@ -1,7 +1,7 @@
 {
     "name":  "websiterecx",
     "productName":  "WebsiteRecX",
-    "version":  "1.0.1",
+    "version":  "1.0.2",
     "description":  "Play any site in a window and send friends one link to watch along",
     "main":  "src/main.js",
     "author":  "",

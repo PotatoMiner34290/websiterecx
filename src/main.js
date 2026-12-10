@@ -333,6 +333,8 @@ ipcMain.handle('live:start', async (_e, { code } = {}) => {
   }
 })
 
+ipcMain.handle('live:addresses', () => liveServer.addresses())
+
 ipcMain.handle('live:stop', () => {
   liveServer.stop()
   if (tunnelProc) {
@@ -347,25 +349,22 @@ ipcMain.handle('live:tunnel', async () => {
   if (!port) return { ok: false, error: 'Start the room first.' }
   if (tunnelProc && tunnelProc.publicUrl) return { ok: true, url: tunnelProc.publicUrl }
 
-  const installed = await new Promise((resolve) => {
-    const probe = spawn('where', ['cloudflared'], { shell: true, windowsHide: true })
-    let out = ''
-    probe.stdout.on('data', (d) => { out += d })
-    probe.on('close', (code) => resolve(code === 0 && out.trim().length > 0))
-    probe.on('error', () => resolve(false))
-  })
-
-  if (!installed) {
-    return {
-      ok: false,
-      error: 'cloudflared is not installed. Run "winget install Cloudflare.cloudflared" once, then try again.'
-    }
+  let binary
+  try {
+    binary = await ensureCloudflared()
+  } catch (err) {
+    return { ok: false, error: err.message }
   }
 
   return new Promise((resolve) => {
-    const proc = spawn('cloudflared', ['tunnel', '--url', `http://localhost:${port}`, '--no-autoupdate'], {
-      windowsHide: true
-    })
+    // QUIC/UDP is blocked on plenty of networks (schools, hotspots). HTTP/2 over
+    // TCP works everywhere, so force it instead of letting cloudflared stall.
+    const proc = spawn(binary, [
+      'tunnel',
+      '--url', `http://127.0.0.1:${port}`,
+      '--no-autoupdate',
+      '--protocol', 'http2'
+    ], { windowsHide: true })
     tunnelProc = proc
     proc.publicUrl = ''
 
@@ -391,9 +390,45 @@ ipcMain.handle('live:tunnel', async () => {
       tunnelProc = null
       finish({ ok: false, error: 'The tunnel stopped.' })
     })
-    setTimeout(() => finish({ ok: false, error: 'Timed out starting the tunnel.' }), 20000)
+    setTimeout(() => finish({ ok: false, error: 'Timed out starting the tunnel.' }), 45000)
   })
 })
+
+const CLOUDFLARED_URL = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe'
+
+function downloadFile (url, target, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 6) return reject(new Error('Too many redirects'))
+    const mod = url.startsWith('https') ? require('node:https') : require('node:http')
+
+    mod.get(url, { headers: { 'user-agent': 'websiterecx' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume()
+        return resolve(downloadFile(res.headers.location, target, redirects + 1))
+      }
+      if (res.statusCode !== 200) {
+        res.resume()
+        return reject(new Error('Download failed: HTTP ' + res.statusCode))
+      }
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      const file = fs.createWriteStream(target)
+      res.pipe(file)
+      file.on('finish', () => file.close(() => resolve()))
+      file.on('error', reject)
+    }).on('error', reject)
+  })
+}
+
+async function ensureCloudflared () {
+  const local = path.join(app.getPath('userData'), 'bin', 'cloudflared.exe')
+
+  try {
+    if (fs.existsSync(local) && fs.statSync(local).size > 5 * 1024 * 1024) return local
+  } catch { /* fall through */ }
+
+  await downloadFile(CLOUDFLARED_URL, local)
+  return local
+}
 
 /* ------------------------------------------------------------------ *
  * lifecycle
