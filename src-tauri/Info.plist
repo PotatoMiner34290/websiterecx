@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoadsInWebContent</key>
+    <true/>
+  </dict>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Friends in your room hear the video you are watching. Sound from other apps is never captured.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Friends on your Wi-Fi connect to this Mac to watch with you.</string>
+</dict>
+</plist>

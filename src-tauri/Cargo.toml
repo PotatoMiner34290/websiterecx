@@ -1,0 +1,37 @@
+[package]
+name = "websiterecx"
+version = "2.0.0"
+description = "Play any site in a window and send friends one link to watch along"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "=2.7.4", features = [] }
+
+[dependencies]
+# unstable: two webviews in one window, the app's own UI and the site.
+tauri = { version = "=2.12.5", features = ["unstable"] }
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "=2.5.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "sync", "time"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+sha2 = "0.10"
+if-addrs = "0.15"
+include_dir = "0.7"
+
+# The macOS audio tap in src/sound.rs.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-core-audio = "0.3"
+objc2-core-audio-types = "0.3"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

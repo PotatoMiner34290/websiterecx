@@ -1,0 +1,9 @@
+@import "../../shared/theme.css";
+
+.titlebar {
+  padding-inline: 8px;
+}
+/* Room for the window buttons, which macOS draws over the app. */
+.titlebar[data-mac] {
+  padding-left: 84px;
+}
