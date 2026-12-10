@@ -1,0 +1,72 @@
+@import "tailwindcss";
+@import "@fontsource-variable/instrument-sans";
+
+/* A darkened screening room: warm near-black, ivory type, ticket yellow, and red only when live. */
+@theme {
+  --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
+  --color-*: initial;
+  --color-black: #000;
+  --color-white: #fff;
+  --color-room: #12100e;
+  --color-panel: #1c1916;
+  --color-raised: #2a2621;
+  --color-line: #38332c;
+  --color-ivory: #f4efe6;
+  --color-dim: #b9b2a8;
+  --color-faint: #948c81;
+  --color-ticket: #f7cf46;
+  --color-ticket-ink: #231b02;
+  --color-live: #e5382f;
+  --color-live-soft: #ff8c80;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    overflow: hidden;
+    background: var(--color-room);
+    color: var(--color-ivory);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    color-scheme: dark;
+    accent-color: var(--color-ticket);
+    caret-color: var(--color-ticket);
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  input {
+    user-select: text;
+  }
+  ::selection {
+    background: var(--color-ticket);
+    color: var(--color-ticket-ink);
+  }
+  ::placeholder {
+    color: var(--color-faint);
+    opacity: 1;
+  }
+  button,
+  select {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ticket);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

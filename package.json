@@ -1,20 +1,45 @@
 {
-    "name":  "websiterecx",
-    "productName":  "WebsiteRecX",
-    "version":  "1.0.2",
-    "description":  "Play any site in a window and send friends one link to watch along",
-    "main":  "src/main.js",
-    "author":  "",
-    "license":  "MIT",
-    "scripts":  {
-                    "start":  "electron .",
-                    "fetch:runtime":  "node scripts/fetch-ecs.js",
-                    "package":  "node scripts/fetch-ecs.js \u0026\u0026 electron-packager . WebsiteRecX --platform=win32 --arch=x64 --out=dist --overwrite --asar --icon=build/icon.ico --electron-version=45.5.0 --electron-zip-dir=ecs",
-                    "install:local":  "powershell -ExecutionPolicy Bypass -File scripts/install.ps1"
-                },
-    "devDependencies":  {
-                            "@electron/packager":  "^20.3.1",
-                            "electron":  "^33.4.11",
-                            "peerjs":  "^1.5.5"
-                        }
+  "name": "websiterecx",
+  "productName": "WebsiteRecX",
+  "version": "2.0.0",
+  "description": "Play any site in a window and send friends one link to watch along",
+  "homepage": "https://github.com/PotatoMiner34290/websiterecx",
+  "author": "PotatoMiner34290 <PotatoMiner34290@users.noreply.github.com>",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "out/main/index.js",
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "postinstall": "install-electron",
+    "dev": "bun run build:viewer && electron-vite dev",
+    "build:viewer": "vite build -c vite.viewer.config.ts",
+    "build": "bun run build:viewer && electron-vite build",
+    "start": "bun run build && electron .",
+    "typecheck": "tsc",
+    "test": "bun test",
+    "package": "bun run build && electron-builder --publish never"
+  },
+  "trustedDependencies": [
+    "electron"
+  ],
+  "devDependencies": {
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/bun": "^1.4.5",
+    "@types/node": "24",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "github:castlabs/electron-releases#v45.5.0+wvcus",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "lucide-react": "^1.89.0",
+    "peerjs": "^1.5.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
 }

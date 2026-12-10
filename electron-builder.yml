@@ -1,0 +1,28 @@
+appId: com.websiterecx.app
+productName: WebsiteRecX
+artifactName: ${productName}-${os}-${arch}.${ext}
+
+# Electron with Widevine, installed by `bun install`.
+electronDist: node_modules/electron/dist
+electronVersion: 45.5.0
+
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**
+  - package.json
+
+mac:
+  target: [dmg, zip]
+  category: public.app-category.entertainment
+  identity: '-' # ad-hoc: Apple silicon refuses to run unsigned apps
+  hardenedRuntime: false
+win:
+  target: [nsis, zip]
+linux:
+  target: [AppImage, deb]
+  category: AudioVideo
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
