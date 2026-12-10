@@ -3,7 +3,7 @@
 use tauri::ipc::{Channel, InvokeResponseBody};
 
 #[derive(Default)]
-pub struct Sound;
+pub struct Sound {}
 
 #[tauri::command]
 pub fn sound_start(channel: Channel<InvokeResponseBody>) {

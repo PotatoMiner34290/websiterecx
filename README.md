@@ -54,8 +54,9 @@ bun run package   # make an installer, in src-tauri/target/release/bundle
 bun test && cargo test --manifest-path src-tauri/Cargo.toml   # after bun run build
 ```
 
-Pushing a tag such as `v2.0.0` builds installers for all three systems and publishes them as a
-release. They are not signed, so Windows and macOS warn the first time they are opened.
+Every pull request is checked on Windows, macOS and Linux. To release, set the version in
+`package.json`, merge it, then push a matching tag such as `v2.0.0`. That builds the installers and
+publishes them. They are not signed, so Windows and macOS warn the first time they are opened.
 
 ## How it works
 
