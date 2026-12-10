@@ -1,20 +1,20 @@
 {
-  "name": "websiterecx",
-  "productName": "WebsiteRecX",
-  "version": "1.0.0",
-  "description": "Play any site in a window and send friends one link to watch along",
-  "main": "src/main.js",
-  "author": "",
-  "license": "MIT",
-  "scripts": {
-    "start": "electron .",
-    "fetch:runtime": "node scripts/fetch-ecs.js",
-    "package": "node scripts/fetch-ecs.js && electron-packager . WebsiteRecX --platform=win32 --arch=x64 --out=dist --overwrite --asar --icon=build/icon.ico --app-version=1.0.0 --electron-version=45.5.0 --electron-zip-dir=ecs",
-    "install:local": "powershell -ExecutionPolicy Bypass -File scripts/install.ps1"
-  },
-  "devDependencies": {
-    "@electron/packager": "^20.3.1",
-    "electron": "^33.4.11",
-    "peerjs": "^1.5.5"
-  }
+    "name":  "websiterecx",
+    "productName":  "WebsiteRecX",
+    "version":  "1.0.1",
+    "description":  "Play any site in a window and send friends one link to watch along",
+    "main":  "src/main.js",
+    "author":  "",
+    "license":  "MIT",
+    "scripts":  {
+                    "start":  "electron .",
+                    "fetch:runtime":  "node scripts/fetch-ecs.js",
+                    "package":  "node scripts/fetch-ecs.js \u0026\u0026 electron-packager . WebsiteRecX --platform=win32 --arch=x64 --out=dist --overwrite --asar --icon=build/icon.ico --electron-version=45.5.0 --electron-zip-dir=ecs",
+                    "install:local":  "powershell -ExecutionPolicy Bypass -File scripts/install.ps1"
+                },
+    "devDependencies":  {
+                            "@electron/packager":  "^20.3.1",
+                            "electron":  "^33.4.11",
+                            "peerjs":  "^1.5.5"
+                        }
 }

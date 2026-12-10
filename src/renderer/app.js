@@ -408,8 +408,6 @@ async function startLive () {
     live.active = true
     live.stream = await buildCroppedStream(display)
 
-    await connectPartyPeer()
-
     live.pinned = await api.window.setAlwaysOnTop(true)
     btnPin.classList.toggle('on', Boolean(live.pinned))
 
