@@ -26,7 +26,6 @@ window.
 
 ![Watch together](docs/share-panel.png)
 
-![DRM playback](docs/drm-working.png)
 
 ## Using it
 
