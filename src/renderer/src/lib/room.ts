@@ -1,8 +1,11 @@
-import { type DataConnection, type MediaConnection, Peer } from 'peerjs'
-import { makeRoomCode, PEER_OPTIONS, parseViewerMessage, peerIdFor } from '../../../shared/room'
-import type { Address, HostMessage, Settings } from '../../../shared/types'
+import { type DataConnection, Peer } from 'peerjs'
+import { hifi, makeRoomCode, PEER_OPTIONS, parseViewerMessage, peerIdFor } from '../../../shared/room'
+import type { Address, HostMessage, PageCommand, PageEvent, PageSnapshot, Picture, Settings } from '../../../shared/types'
+import { native } from './native'
+import { PageSound } from './sound'
 
-const MAX_BITRATE = 8_000_000
+const RETRY_MS = 1500
+const SILENT_AFTER_MS = 10_000
 
 export interface RoomState {
   status: 'idle' | 'starting' | 'live'
@@ -13,12 +16,8 @@ export interface RoomState {
   publicUrl: string
   tunnel: 'off' | 'starting' | 'on'
   tunnelError: string
-}
-
-export interface Playing {
-  paused: boolean
-  protected: boolean
-  viewerControl: boolean
+  /** The video has been playing a while, yet macOS passes on no sound. */
+  silent: boolean
 }
 
 const IDLE: RoomState = {
@@ -29,20 +28,31 @@ const IDLE: RoomState = {
   viewers: 0,
   publicUrl: '',
   tunnel: 'off',
-  tunnelError: ''
+  tunnelError: '',
+  silent: false
 }
 
 class Stopped extends Error {}
 
-/** A watch room: captures the page and sends it to every viewer who opens the link. */
+/**
+ * A watch room. It keeps track of who is in it and introduces them to the page, which streams
+ * its video straight to each of them.
+ */
 export class Room {
   private state = IDLE
   private listeners = new Set<() => void>()
   private peer: Peer | null = null
-  private stream: MediaStream | null = null
-  private viewers = new Map<string, { connection: DataConnection; call: MediaConnection }>()
-  private playing: Playing = { paused: false, protected: false, viewerControl: true }
+  private viewers = new Map<string, DataConnection>()
+  private sound: PageSound | null = null
+  private playingSince = 0
   private session = 0
+
+  private fps: Settings['fps'] = 30
+  private viewerControl = true
+  private source: string | null = null
+  private picture: Picture = 'none'
+  private paused = false
+  private commands: PageCommand[] = []
 
   getState = (): RoomState => this.state
 
@@ -56,40 +66,20 @@ export class Room {
     for (const listener of this.listeners) listener()
   }
 
-  async start(fps: Settings['fps']): Promise<void> {
+  async start(): Promise<void> {
     if (this.state.status !== 'idle') return
     const session = ++this.session
-    const checkpoint = () => {
-      if (session !== this.session) throw new Stopped()
-    }
     this.set({ ...IDLE, status: 'starting' })
-
+    this.sound = PageSound.start() // Now, while the click that got us here still counts.
+    this.playingSince = 0
     try {
-      // First, while the click still counts as a user gesture.
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: fps, max: fps }, width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 } },
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-      })
-      if (session !== this.session) {
-        for (const track of stream.getTracks()) track.stop()
-        throw new Stopped()
+      if (typeof RTCPeerConnection === 'undefined') {
+        throw new Error('This computer’s web engine does not support live video.')
       }
-      this.stream = stream
-      const [video] = stream.getVideoTracks()
-      if (video) {
-        video.contentHint = 'motion'
-        video.addEventListener('ended', () => void this.stop())
-      }
-      this.applyProtection()
-
       const code = await this.openPeer(session)
-      checkpoint()
-      const server = await window.webrecx.startServer(code)
-      checkpoint()
-      if (!server.ok) throw new Error(server.error)
-      const addresses = server.addresses.length
-        ? server.addresses
-        : [{ ip: '127.0.0.1', iface: 'this computer', url: server.local }]
+      if (session !== this.session) throw new Stopped()
+      const addresses = await native.live.start(code)
+      if (session !== this.session) throw new Stopped()
       this.set({ status: 'live', code, addresses })
     } catch (error) {
       if (error instanceof Stopped || session !== this.session) return
@@ -101,40 +91,88 @@ export class Room {
 
   async stop(): Promise<void> {
     this.session += 1
-    for (const track of this.stream?.getTracks() ?? []) track.stop()
-    this.stream = null
     this.viewers.clear()
+    this.commands = [{ t: 'drop-all' }]
     this.peer?.destroy()
     this.peer = null
+    this.sound?.stop()
+    this.sound = null
     this.set(IDLE)
-    await window.webrecx.stopSharing()
+    await native.live.stop()
   }
 
   async openTunnel(): Promise<void> {
     if (this.state.status !== 'live' || this.state.tunnel !== 'off') return
     const session = this.session
     this.set({ tunnel: 'starting', tunnelError: '' })
-    const result = await window.webrecx.startTunnel()
-    if (session !== this.session) return
-    if (result.ok) this.set({ tunnel: 'on', publicUrl: `${result.url}/w/${this.state.code}` })
-    else this.set({ tunnel: 'off', tunnelError: result.error })
+    try {
+      const url = await native.live.tunnel()
+      if (session === this.session) this.set({ tunnel: 'on', publicUrl: `${url}/w/${this.state.code}` })
+    } catch (error) {
+      if (session === this.session) this.set({ tunnel: 'off', tunnelError: String(error) })
+    }
+  }
+
+  configure({ fps, viewerControl }: Settings): void {
+    this.fps = fps
+    this.viewerControl = viewerControl
+    this.broadcast(this.playing())
+  }
+
+  // --- The page ---
+
+  takeCommands(): PageCommand[] {
+    const taken = this.commands
+    this.commands = []
+    return taken
   }
 
   /** Keeps viewers in step with what the page is doing. */
-  update(playing: Playing): void {
-    this.playing = playing
-    this.applyProtection()
-    this.broadcast(this.playingMessage())
+  follow(snapshot: PageSnapshot | null): void {
+    const { source = null, picture = 'none', paused = false } = snapshot ?? {}
+    this.listen(picture === 'ok', paused)
+    if (picture !== this.picture || paused !== this.paused) {
+      this.picture = picture
+      this.paused = paused
+      this.broadcast(this.playing())
+    }
+    if (source === this.source) return
+    this.source = source
+    // Whatever was meant for the last page or video no longer applies.
+    this.commands = [{ t: 'drop-all' }]
+    for (const viewer of this.viewers.keys()) this.call(viewer)
   }
 
-  /** DRM-protected media plays locally but is never sent out. */
-  private applyProtection(): void {
-    for (const track of this.stream?.getTracks() ?? []) track.enabled = !this.playing.protected
+  private listen(shared: boolean, paused: boolean): void {
+    if (!this.sound) return
+    this.sound.allowed = shared
+    if (!shared || paused) this.playingSince = 0
+    else this.playingSince ||= Date.now()
+    const since = Math.max(this.playingSince, this.sound.heardAt)
+    const silent = this.playingSince > 0 && Date.now() - since > SILENT_AFTER_MS
+    if (silent !== this.state.silent) this.set({ silent })
   }
 
-  private playingMessage(): HostMessage {
-    return { t: 'state', ...this.playing }
+  onPage(event: PageEvent): void {
+    if (event.t === 'offer' && event.frame === this.source) {
+      const message: HostMessage = { t: 'offer', call: event.call, sdp: event.sdp }
+      void this.viewers.get(event.viewer)?.send(message)
+    } else if (event.t === 'failed') {
+      setTimeout(() => this.call(event.viewer), RETRY_MS)
+    }
   }
+
+  /** Asks the page to start streaming to a viewer. */
+  private call(viewer: string): void {
+    if (!this.source || !this.viewers.has(viewer)) return
+    this.commands.push({ t: 'offer', frame: this.source, viewer, fps: this.fps })
+  }
+
+  private playing(): HostMessage {
+    return { t: 'state', paused: this.paused, picture: this.picture, viewerControl: this.viewerControl }
+  }
+
+  // --- Viewers ---
 
   private async openPeer(session: number): Promise<string> {
     const code = makeRoomCode()
@@ -157,18 +195,19 @@ export class Room {
   }
 
   private accept(connection: DataConnection): void {
+    const viewer = connection.connectionId
     connection.on('data', (data) => {
       const message = parseViewerMessage(data)
       if (message?.t === 'hello') this.admit(connection)
-      if (message?.t === 'control' && this.playing.viewerControl && this.viewers.has(connection.connectionId)) {
-        void window.webrecx.controlPlayback(message.action)
+      if (!message || !this.viewers.has(viewer)) return
+      if (message.t === 'control' && this.viewerControl) this.commands.push({ t: 'playback', action: message.action })
+      if (message.t === 'answer' && this.source) {
+        this.commands.push({ t: 'answer', frame: this.source, viewer, call: message.call, sdp: message.sdp })
       }
     })
     const leave = () => {
-      const viewer = this.viewers.get(connection.connectionId)
-      if (!viewer) return
-      this.viewers.delete(connection.connectionId)
-      viewer.call.close()
+      if (!this.viewers.delete(viewer)) return
+      this.commands.push({ t: 'drop', viewer })
       this.announceViewers()
     }
     connection.on('close', leave)
@@ -179,13 +218,12 @@ export class Room {
   }
 
   private admit(connection: DataConnection): void {
-    if (!this.peer || !this.stream || this.viewers.has(connection.connectionId)) return
-    const call = this.peer.call(connection.peer, this.stream)
-    if (!call) return
-    this.viewers.set(connection.connectionId, { connection, call })
-    preferQuality(call)
-    void connection.send(this.playingMessage())
+    if (!this.peer || this.viewers.has(connection.connectionId)) return
+    this.viewers.set(connection.connectionId, connection)
+    void connection.send(this.playing())
     this.announceViewers()
+    this.call(connection.connectionId)
+    if (this.sound) this.peer.call(connection.peer, this.sound.stream, { sdpTransform: hifi })
   }
 
   private announceViewers(): void {
@@ -194,29 +232,8 @@ export class Room {
   }
 
   private broadcast(message: HostMessage): void {
-    for (const { connection } of this.viewers.values()) {
+    for (const connection of this.viewers.values()) {
       if (connection.open) void connection.send(message)
     }
   }
-}
-
-/**
- * By default browsers cap video near 2.5 Mbps and shrink the picture to a thumbnail while
- * they work out how fast the connection is. Films need the opposite trade.
- */
-function preferQuality(call: MediaConnection): void {
-  const connection = call.peerConnection
-  const apply = () => {
-    for (const sender of connection.getSenders()) {
-      if (sender.track?.kind !== 'video') continue
-      const parameters = sender.getParameters()
-      parameters.degradationPreference = 'maintain-resolution'
-      for (const encoding of parameters.encodings) encoding.maxBitrate = MAX_BITRATE
-      void sender.setParameters(parameters).catch((error) => console.warn('[room] quality', error))
-    }
-  }
-  apply()
-  connection.addEventListener('connectionstatechange', () => {
-    if (connection.connectionState === 'connected') apply()
-  })
 }

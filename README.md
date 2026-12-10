@@ -1,139 +1,80 @@
 # WebsiteRecX
 
-Play any site in its own window, then send friends **one link** and watch together.
-They open it in a browser — nothing to install, no screen sharing, and they see
-only the app window, not your desktop.
+Play any site in its own window, then send friends **one link** to watch along. They open it
+in a browser, with nothing to install. They see and hear only the video, never your desktop.
 
 ![WebsiteRecX](docs/screenshot.png)
 
-## Why this exists
+## Watching together
 
-Screen sharing a stream to friends usually means either a black window (DRM) or
-showing them your whole machine. WebsiteRecX does neither: the player is a real
-Chromium window with Widevine, and the share stream is cropped to exactly that
-window.
+1. Open something to watch.
+2. Press **Watch together** (`F9`), then **Start a room**.
+3. Send the link. Friends on your Wi-Fi can use the one shown. For anyone else, create an
+   internet link.
 
-## Features
-
-- **Any site, in a player.** Hardened Chromium view, real Chrome user agent,
-  persistent logins, autoplay unlocked, popup logins in a normal window.
-- **DRM playback.** Ships the castLabs Electron runtime with the Widevine CDM, so
-  Netflix / Crunchyroll / Disney+ / Prime / Max actually play *inside* the app.
-- **Watch together over the internet.** One click starts a room; one link opens
-  the player in any browser. Play/pause from a viewer controls the real player.
-- **Theater, fullscreen, always-on-top** for a clean stream.
-- **Open in browser (↗)** when a site misbehaves.
+Keep the app open while people watch. Each friend is a separate upload from your computer, so
+one to four works best.
 
 ![Watch together](docs/share-panel.png)
 
+## What works where
 
-## Using it
+|                                 | Windows | Mac          | Linux |
+| ------------------------------- | ------- | ------------ | ----- |
+| Any site in a window            | Yes     | macOS 14.2+  | Yes   |
+| Watch rooms                     | Yes     | Yes          | No    |
+| Netflix, Disney+ and the like   | Should  | Should       | No    |
 
-1. Open something — a service from the home screen, or paste any URL.
-2. Press **Watch together** (`F9`) → **Start live room**.
-3. Send the link.
+- **Copy-protected video is never shared.** It plays for you, and friends see a message.
+- **Some sites don't let their video be read.** Friends see a message for those too.
+- **On a Mac**, the first room asks to record audio, which is how friends hear the video. Only
+  this app's sound is captured.
+- **On Linux**, the system web engine is usually built without the video calling that rooms need.
 
-| Friends are… | Do this |
-| --- | --- |
-| On your Wi-Fi | Use the link the app gives you (`http://192.168.x.x:PORT/w/CODE`) |
-| Anywhere on the internet | **Get an internet link (tunnel)** |
+## Shortcuts
 
-The tunnel needs `cloudflared` installed once:
-
-```
-winget install Cloudflare.cloudflared
-```
-
-Then the button returns a public `https://…trycloudflare.com/w/CODE` link. Keep
-the app open while anyone is watching.
-
-**Viewers:** 1–4 comfortably. Each viewer is a separate upload from your machine;
-there is no relay doing the fan-out.
-
-**Windows Firewall** will ask once — allow it, or LAN viewers cannot connect.
+| Key                                       | Does                |
+| ----------------------------------------- | ------------------- |
+| `F9`                                      | Watch together      |
+| `F11` or `Ctrl`/`Cmd` + `Shift` + `F`     | Full screen         |
+| `Ctrl`/`Cmd` + `L`                        | Address bar         |
+| `F5` or `Ctrl`/`Cmd` + `R`                | Reload              |
+| `T`                                       | Theater mode        |
+| `P`                                       | Keep on top         |
 
 ## Building
 
-```
-npm install
-npm run fetch:runtime   # castLabs Electron 45 + Widevine (~160 MB, cached in ecs/)
-npm run package         # dist/WebsiteRecX-win32-x64
-npm run install:local   # copies to %LOCALAPPDATA%\Programs\WebsiteRecX + desktop shortcut
-```
-
-`npm start` runs the app from source. Note that stock `electron` cannot play DRM —
-use the packaged build (or point your local Electron at the fetched runtime) to
-test protected video.
-
-## Publishing to GitHub
-
-The workflow `.github/workflows/build.yml` builds the Windows app on every push
-and attaches the zip to a release when you push a tag.
+Needs [Bun](https://bun.sh), [Rust](https://rustup.rs) and
+[Tauri's system packages](https://tauri.app/start/prerequisites/).
 
 ```
-git init
-git add .
-git commit -m "WebsiteRecX 1.0"
-git branch -M main
-git remote add origin https://github.com/<you>/websiterecx.git
-git push -u origin main
-
-git tag v1.0.0
-git push origin v1.0.0
+bun install
+bun run dev       # run it
+bun run package   # make an installer, in src-tauri/target/release/bundle
+bun test && cargo test --manifest-path src-tauri/Cargo.toml   # after bun run build
 ```
 
-Pushing a tag produces a release with `WebsiteRecX-win32-x64.zip`, which people
-can unpack and run (no installer step).
+Pushing a tag such as `v2.0.0` builds installers for all three systems and publishes them as a
+release. They are not signed, so Windows and macOS warn the first time they are opened.
 
-## How the sharing works
-
-```
-app window ──screen capture──► crop to window ──► canvas ──► WebRTC ──► viewer tab
-                                    │
-                        local HTTP server serves the viewer page
-                        PeerJS cloud only relays signalling
-```
-
-- The HTTP server serves `src/viewer/` — the page your friends load.
-- Capture is the display, cropped to the window rectangle (the OS does not hand
-  an app its own window). Theater mode hides the toolbar if you want it clean.
-- The stream goes peer-to-peer; the cloud only helps the two sides find each other.
-- Viewer pause/play is forwarded to the host, which drives the site's own
-  `<video>` through a small preload script (`src/sync-preload.js`).
-
-## DRM details
-
-The runtime is [castLabs Electron for Content Security](https://github.com/castlabs/electron-releases)
-(`v45.5.0+wvcus`), which bundles the Widevine CDM as a component. Verified on a
-built app:
+## How it works
 
 ```
-components.whenReady() -> Widevine Content Decryption Module 4.10.3112.0
-requestMediaKeySystemAccess('com.widevine.alpha') -> available
-Crunchyroll episode -> playing (0:14 / 23:45)
+site's <video> ─► script in the page ─► WebRTC ─► friend's browser
+                        ▲
+        the app ────────┘  introduces the two sides (via PeerJS), serves the friend's page
 ```
 
-Because the build is unsigned, `--no-verify-widevine-cdm` is set in `src/main.js`.
-Services that demand VMP-signed playback or Widevine L1 (typically Netflix and
-Disney+ on some platforms) may still refuse. castLabs sells the signing service
-if you want to close that gap.
+| Folder          | What it is                                                            |
+| --------------- | --------------------------------------------------------------------- |
+| `src-tauri/`    | The app itself: windows, local server, internet link, Mac sound        |
+| `src/renderer/` | The app's interface                                                   |
+| `src/page/`     | The script added to each site: finds its video, streams and pauses it |
+| `src/viewer/`   | What friends open                                                     |
 
-Streaming DRM video to viewers still shows black — that is the protection working,
-and this app does not attempt to defeat it. What this app streams is the *page*;
-services that block capture block capture.
-
-## Layout
-
-```
-src/main.js            window, sessions, shortcuts, capture, live server IPC
-src/preload.js         context bridge
-src/sync-preload.js    inside the page: pause/play the site's own <video>
-src/live-server.js     local HTTP server for the viewer page
-src/viewer/            the page friends open (peerjs + player UI)
-src/renderer/          the app's own UI
-scripts/               fetch runtime, installer, icon
-```
+Sites can't call into the app. The internet link uses a pinned, checksum-verified copy of
+[cloudflared](https://github.com/cloudflare/cloudflared), downloaded the first time.
 
 ## License
 
-MIT. The castLabs runtime and Widevine CDM keep their own licences.
+MIT

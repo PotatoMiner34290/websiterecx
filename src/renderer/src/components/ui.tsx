@@ -30,7 +30,7 @@ export function IconButton({
       aria-label={label}
       aria-pressed={active}
       title={shortcut ? `${label} (${shortcut})` : label}
-      className={`no-drag grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-150 disabled:opacity-30 ${
+      className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-150 disabled:opacity-30 ${
         active ? 'bg-raised text-ticket' : 'text-dim enabled:hover:bg-raised enabled:hover:text-ivory'
       } ${className}`}
       {...props}

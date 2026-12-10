@@ -1,16 +1,6 @@
 export interface Settings {
-  disableGpu: boolean
   fps: 30 | 60
   viewerControl: boolean
-}
-
-export interface AppInfo {
-  settings: Settings
-  platform: string
-  startUrl: string
-  appVersion: string
-  electron: string
-  chrome: string
 }
 
 export interface Address {
@@ -19,41 +9,43 @@ export interface Address {
   url: string
 }
 
-export interface WindowState {
-  fullScreen: boolean
-  alwaysOnTop: boolean
-}
-
-export type Shortcut = 'share' | 'focus-url' | 'escape' | 'reload-page'
 export type Playback = 'play' | 'pause'
-export type Result<T> = ({ ok: true } & T) | { ok: false; error: string }
+export type Shortcut = 'share' | 'focus-url' | 'escape' | 'reload-page' | 'full-screen'
 
-/** What each frame of the loaded page reports about its video. */
-export interface GuestState {
-  hasVideo: boolean
+/** Whether the page has a video friends can be shown, and if not, why. */
+export type Picture = 'ok' | 'none' | 'protected' | 'blocked'
+
+/** What the app asks of the script inside the page (`src/page`). */
+export type PageCommand =
+  | { t: 'playback'; action: Playback }
+  | { t: 'offer'; frame: string; viewer: string; fps: number }
+  | { t: 'answer'; frame: string; viewer: string; call: string; sdp: string }
+  | { t: 'drop'; viewer: string }
+  | { t: 'drop-all' }
+
+export type PageEvent =
+  | { t: 'offer'; viewer: string; call: string; frame: string; sdp: string }
+  | { t: 'failed'; viewer: string; call: string }
+  | { t: 'shortcut'; shortcut: Shortcut }
+
+/** What the script inside the page answers. */
+export interface PageSnapshot {
+  url: string
+  title: string
+  fullScreen: boolean
   paused: boolean
-  /** The frame is playing DRM-protected media, which must not be shared. */
-  protected: boolean
+  picture: Picture
+  /** The frame with the video being shared. Changes when the page does. */
+  source: string | null
+  events: PageEvent[]
 }
 
 /** Messages between the host and viewers, over the room's data channel. */
 export type HostMessage =
   | { t: 'stats'; viewers: number }
-  | { t: 'state'; paused: boolean; protected: boolean; viewerControl: boolean }
-export type ViewerMessage = { t: 'hello' } | { t: 'control'; action: Playback }
-
-export interface Api {
-  info(): Promise<AppInfo>
-  saveSettings(patch: Partial<Settings>): Promise<Settings>
-  relaunch(): Promise<void>
-  openExternal(url: string): Promise<void>
-  copy(text: string): Promise<void>
-  toggleFullScreen(): Promise<void>
-  setAlwaysOnTop(value: boolean): Promise<void>
-  controlPlayback(action: Playback): Promise<void>
-  startServer(code: string): Promise<Result<{ addresses: Address[]; local: string }>>
-  startTunnel(): Promise<Result<{ url: string }>>
-  stopSharing(): Promise<void>
-  onWindowState(callback: (state: WindowState) => void): () => void
-  onShortcut(callback: (shortcut: Shortcut) => void): () => void
-}
+  | { t: 'state'; paused: boolean; picture: Picture; viewerControl: boolean }
+  | { t: 'offer'; call: string; sdp: string }
+export type ViewerMessage =
+  | { t: 'hello' }
+  | { t: 'control'; action: Playback }
+  | { t: 'answer'; call: string; sdp: string }

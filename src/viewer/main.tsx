@@ -1,7 +1,7 @@
 import { Maximize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { type ComponentProps, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { HostMessage } from '../shared/types'
+import type { HostMessage, Picture } from '../shared/types'
 import { ViewerSession, type ViewerState } from './session'
 import './style.css'
 
@@ -15,11 +15,20 @@ const NOTICES: Record<Exclude<ViewerState['phase'], 'watching'>, [title: string,
   failed: ['Couldn’t connect', 'Your network may be blocking video calls. Try another one, such as mobile data.']
 }
 
+const PICTURES: Partial<Record<Picture, [title: string, text: string]>> = {
+  none: ['You’re in', 'Waiting for the host to play something.'],
+  protected: [
+    'The host is watching something copy-protected',
+    'It can’t be shared. The picture returns when they open something else.'
+  ],
+  blocked: ['This site doesn’t allow sharing', 'The picture returns when the host opens something else.']
+}
+
 type Playing = Extract<HostMessage, { t: 'state' }>
 
 function Viewer({ code }: { code: string }) {
   const [state, setState] = useState<ViewerState>({ phase: 'connecting' })
-  const [playing, setPlaying] = useState<Playing>({ t: 'state', paused: false, protected: false, viewerControl: true })
+  const [playing, setPlaying] = useState<Playing>({ t: 'state', paused: false, picture: 'ok', viewerControl: true })
   const [viewers, setViewers] = useState(1)
   const [muted, setMuted] = useState(false)
   const [idle, setIdle] = useState(false)
@@ -71,12 +80,7 @@ function Viewer({ code }: { code: string }) {
     else element?.webkitEnterFullscreen?.() // iPhone
   }
 
-  const notice =
-    state.phase !== 'watching'
-      ? NOTICES[state.phase]
-      : playing.protected
-        ? ['The host is watching something copy-protected', 'It can’t be shared. The picture returns when they open something else.']
-        : null
+  const notice = state.phase !== 'watching' && state.phase !== 'waiting' ? NOTICES[state.phase] : (PICTURES[playing.picture] ?? (stream ? null : NOTICES.waiting))
 
   return (
     <div

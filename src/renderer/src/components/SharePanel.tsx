@@ -1,35 +1,32 @@
 import { Check, Copy, Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import type { Picture } from '../../../shared/types'
 import type { RoomState } from '../lib/room'
 import { Button } from './ui'
 
 interface Props {
   room: RoomState
   pageOpen: boolean
-  isProtected: boolean
+  picture: Picture
   onStart: () => void
   onStop: () => void
   onTunnel: () => void
 }
 
-export function SharePanel({ room, pageOpen, isProtected, onStart, onStop, onTunnel }: Props) {
+export function SharePanel({ room, pageOpen, picture, onStart, onStop, onTunnel }: Props) {
   return (
-    <section
-      data-share-panel
-      aria-label="Watch together"
-      className="absolute top-2 right-3 z-20 w-[360px] max-w-[calc(100%-24px)] rounded-2xl bg-panel p-5 shadow-[0_24px_60px_-12px_rgb(0_0_0/0.7)]"
-    >
+    <section aria-label="Watch together">
       {room.status === 'live' ? (
-        <Live room={room} isProtected={isProtected} onStop={onStop} onTunnel={onTunnel} />
+        <Live room={room} picture={picture} onStop={onStop} onTunnel={onTunnel} />
       ) : (
         <>
           <h2 className="text-[17px] font-semibold">Watch together</h2>
           <p className="mt-1 text-dim">
             {pageOpen
-              ? 'Friends see and hear this page in their browser. Nothing else on your computer is shared.'
+              ? 'Friends see and hear the video on this page, in their own browser. Nothing else is shared.'
               : 'Open something to watch first, then start a room here.'}
           </p>
-          {isProtected && <ProtectedNote />}
+          {pageOpen && <PictureNote picture={picture} />}
           <Button
             variant="primary"
             className="mt-4 w-full"
@@ -55,15 +52,27 @@ export function SharePanel({ room, pageOpen, isProtected, onStart, onStop, onTun
   )
 }
 
-function ProtectedNote() {
+const NOTES: Record<Exclude<Picture, 'ok'>, string> = {
+  none: 'No video here yet. Friends see it as soon as you open one.',
+  protected: 'This video is copy-protected. It plays for you, but friends will see a message instead.',
+  blocked: 'This site doesn’t let its video be shared. Friends will see a message instead.'
+}
+
+function PictureNote({ picture }: { picture: Picture }) {
+  if (picture === 'ok') return null
+  return <p className="mt-3 rounded-lg bg-raised p-3 text-[13px] text-ivory">{NOTES[picture]}</p>
+}
+
+function SoundNote() {
   return (
     <p className="mt-3 rounded-lg bg-raised p-3 text-[13px] text-ivory">
-      This video is copy-protected. It plays for you, but friends will see a message instead.
+      Friends can’t hear this. If the video isn’t muted, allow WebsiteRecX in System Settings, under Privacy & Security,
+      Screen & System Audio Recording.
     </p>
   )
 }
 
-function Live({ room, isProtected, onStop, onTunnel }: Pick<Props, 'room' | 'isProtected' | 'onStop' | 'onTunnel'>) {
+function Live({ room, picture, onStop, onTunnel }: Pick<Props, 'room' | 'picture' | 'onStop' | 'onTunnel'>) {
   const [selected, setSelected] = useState(room.addresses[0]?.url ?? '')
 
   return (
@@ -71,7 +80,8 @@ function Live({ room, isProtected, onStop, onTunnel }: Pick<Props, 'room' | 'isP
       <h2 className="text-[17px] font-semibold tabular-nums">
         {room.viewers === 0 ? 'Waiting for friends' : room.viewers === 1 ? '1 friend watching' : `${room.viewers} friends watching`}
       </h2>
-      {isProtected && <ProtectedNote />}
+      <PictureNote picture={picture} />
+      {room.silent && <SoundNote />}
 
       <div className="mt-4">
         <h3 className="font-medium">Anyone, anywhere</h3>
@@ -143,7 +153,7 @@ function CopyLink({ url, label }: { url: string; label: string }) {
       />
       <Button
         className="h-7 px-2.5 text-[13px]"
-        onClick={() => void window.webrecx.copy(url).then(() => setCopied(true))}
+        onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true))}
       >
         {copied ? <Check size={14} /> : <Copy size={14} />}
         {copied ? 'Copied' : 'Copy'}

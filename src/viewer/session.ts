@@ -1,5 +1,5 @@
 import { type DataConnection, Peer } from 'peerjs'
-import { PEER_OPTIONS, peerIdFor } from '../shared/room'
+import { gathered, hifi, PEER_OPTIONS, peerIdFor, RTC_CONFIG } from '../shared/room'
 import type { HostMessage, Playback, ViewerMessage } from '../shared/types'
 
 const RETRY_MS = 2500
@@ -19,6 +19,9 @@ interface Handlers {
 export class ViewerSession {
   private peer: Peer | null = null
   private connection: DataConnection | null = null
+  private media: RTCPeerConnection | null = null
+  private picture: MediaStream | null = null
+  private sound: MediaStream | null = null
   private retries = 0
   private retryTimer = 0
   private disposed = false
@@ -38,6 +41,7 @@ export class ViewerSession {
   dispose(): void {
     this.disposed = true
     clearTimeout(this.retryTimer)
+    this.media?.close()
     this.peer?.destroy()
   }
 
@@ -59,21 +63,27 @@ export class ViewerSession {
         const hello: ViewerMessage = { t: 'hello' }
         void connection.send(hello)
       })
-      connection.on('data', (data) => this.handlers.onMessage(data as HostMessage))
-      connection.on('close', () => this.emit({ phase: 'ended' }))
+      connection.on('data', (data) => {
+        const message = data as HostMessage
+        if (message.t === 'offer') void this.watch(connection, message.call, message.sdp)
+        else this.handlers.onMessage(message)
+      })
+      connection.on('close', () => {
+        this.media?.close()
+        this.emit({ phase: 'ended' })
+      })
       connection.on('iceStateChanged', (ice) => {
         if (ice === 'failed') this.emit({ phase: 'failed' })
       })
     })
 
+    // A host on a Mac sends the sound on its own.
     peer.on('call', (call) => {
-      if (call.peer !== peerIdFor(this.code)) {
-        call.close()
-        return
-      }
-      call.answer()
-      call.on('stream', (stream) => this.emit({ phase: 'watching', stream }))
-      call.on('close', () => this.emit({ phase: 'ended' }))
+      call.answer(undefined, { sdpTransform: hifi })
+      call.on('stream', (stream) => {
+        this.sound = stream
+        this.show()
+      })
     })
 
     peer.on('error', (error) => {
@@ -94,5 +104,30 @@ export class ViewerSession {
         if (!this.disposed) this.connect()
       }, RETRY_MS)
     })
+  }
+
+  /** The host's page streams straight to this one, and again whenever its video changes. */
+  private async watch(connection: DataConnection, call: string, sdp: string): Promise<void> {
+    this.media?.close()
+    const media = new RTCPeerConnection(RTC_CONFIG)
+    this.media = media
+    media.addEventListener('track', ({ streams: [stream] }) => {
+      if (!stream || this.media !== media) return
+      this.picture = stream
+      this.show()
+    })
+    await media.setRemoteDescription({ type: 'offer', sdp })
+    const { sdp: answered = '' } = await media.createAnswer()
+    await media.setLocalDescription({ type: 'answer', sdp: hifi(answered) })
+    await gathered(media)
+    if (this.media !== media || !media.localDescription) return
+    const answer: ViewerMessage = { t: 'answer', call, sdp: media.localDescription.sdp }
+    void connection.send(answer)
+  }
+
+  private show(): void {
+    if (!this.picture) return
+    const tracks = [...this.picture.getTracks(), ...(this.sound?.getTracks() ?? [])]
+    this.emit({ phase: 'watching', stream: new MediaStream(tracks) })
   }
 }

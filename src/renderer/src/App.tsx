@@ -1,84 +1,112 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { AppInfo, Settings, WindowState } from '../../shared/types'
+import type { Settings, Shortcut } from '../../shared/types'
 import { Home } from './components/Home'
-import { SettingsDialog } from './components/SettingsDialog'
+import { SettingsPanel } from './components/SettingsPanel'
 import { SharePanel } from './components/SharePanel'
 import { TitleBar } from './components/TitleBar'
+import { isDocked, native } from './lib/native'
 import { usePage } from './lib/page'
 import { Room } from './lib/room'
+import { loadSettings, saveSettings } from './lib/settings'
+
+const TITLE_BAR = 46
+const PANEL = 360
+/** Theater mode starts after its hint has been read: the page would cover it. */
+const THEATER_HINT_MS = 1800
 
 const room = new Room()
 
-export function App({ info }: { info: AppInfo }) {
-  const [settings, setSettings] = useState(info.settings)
-  const [win, setWin] = useState<WindowState>({ fullScreen: false, alwaysOnTop: false })
-  const [shareOpen, setShareOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [theater, setTheater] = useState(false)
-  const [toast, setToast] = useState('')
+export function App({ startUrl }: { startUrl: string | null }) {
+  const [settings, setSettings] = useState(loadSettings)
+  const [fullScreen, setFullScreen] = useState(false)
+  const [pinned, setPinned] = useState(false)
+  const [panel, setPanel] = useState<'share' | 'settings' | null>(null)
+  const [theater, setTheater] = useState<'off' | 'starting' | 'on'>('off')
+  const [notice, setNotice] = useState('')
   const address = useRef<HTMLInputElement>(null)
 
   const roomState = useSyncExternalStore(room.subscribe, room.getState)
-  const page = usePage(setToast)
-  const { open: pageOpen, protected: isProtected, paused, htmlFullScreen } = page.state
-  const immersive = pageOpen && (theater || htmlFullScreen)
+  const page = usePage(room, runShortcut, setNotice)
+  const { open: pageOpen, picture } = page.state
+  const immersive = pageOpen && (theater === 'on' || page.state.fullScreen)
 
-  const save = (patch: Partial<Settings>) => void window.webrecx.saveSettings(patch).then(setSettings)
-  const togglePin = () => void window.webrecx.setAlwaysOnTop(!win.alwaysOnTop)
-  const toggleTheater = () => setTheater((on) => !on)
+  const toggleShare = () => setPanel((open) => (open === 'share' ? null : 'share'))
+  const toggleFullScreen = () => void native.window.setFullscreen(!fullScreen)
+  const toggleTheater = () => setTheater((now) => (now === 'off' ? 'starting' : 'off'))
+  const togglePin = () => void native.window.setAlwaysOnTop(!pinned).then(() => setPinned(!pinned))
+
+  const save = (patch: Partial<Settings>) => {
+    const next = { ...settings, ...patch }
+    setSettings(next)
+    saveSettings(next)
+  }
 
   /** Closes the topmost thing only. */
   const dismiss = useCallback(() => {
-    if (shareOpen) setShareOpen(false)
-    else setTheater(false)
-  }, [shareOpen])
+    if (theater !== 'off') setTheater('off')
+    else setPanel(null)
+  }, [theater])
 
-  useEffect(() => window.webrecx.onWindowState(setWin), [])
+  function runShortcut(shortcut: Shortcut) {
+    if (shortcut === 'share') {
+      setTheater('off')
+      toggleShare()
+    } else if (shortcut === 'focus-url') {
+      setTheater('off')
+      void native.window.setFocus()
+      requestAnimationFrame(() => address.current?.focus())
+    } else if (shortcut === 'reload-page') {
+      if (pageOpen) void page.go('reload')
+    } else if (shortcut === 'full-screen') toggleFullScreen()
+    else dismiss()
+  }
 
   useEffect(() => {
-    if (info.startUrl) page.open(info.startUrl)
+    if (startUrl) page.open(startUrl)
+  }, [])
+
+  useEffect(() => room.configure(settings), [settings])
+
+  useEffect(() => {
+    void native.page.layout(immersive ? 0 : TITLE_BAR, panel && !immersive ? PANEL : 0)
+  }, [immersive, panel])
+
+  useEffect(() => {
+    const read = () => void native.window.isFullscreen().then(setFullScreen)
+    const unlisten = native.window.onResized(read)
+    return () => void unlisten.then((stop) => stop())
   }, [])
 
   useEffect(() => {
-    room.update({ paused, protected: isProtected, viewerControl: settings.viewerControl })
-  }, [paused, isProtected, settings.viewerControl])
-
-  useEffect(() => {
-    if (!toast) return
-    const timer = setTimeout(() => setToast(''), 5000)
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 5000)
     return () => clearTimeout(timer)
-  }, [toast])
+  }, [notice])
 
   useEffect(() => {
-    if (!theater) return
-    setToast('Press Esc to leave theater mode')
-    page.focus()
+    if (theater !== 'starting') return
+    const timer = setTimeout(() => {
+      setTheater('on')
+      void page.go('focus')
+    }, THEATER_HINT_MS)
+    return () => clearTimeout(timer)
   }, [theater])
-
-  useEffect(() =>
-    window.webrecx.onShortcut((shortcut) => {
-      if (shortcut === 'share') {
-        setTheater(false)
-        setShareOpen((open) => !open)
-      } else if (shortcut === 'focus-url') {
-        setTheater(false)
-        requestAnimationFrame(() => address.current?.focus())
-      } else if (shortcut === 'reload-page') {
-        if (pageOpen) page.reload()
-      } else {
-        dismiss()
-      }
-    })
-  )
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement || settingsOpen) return
-      if (event.metaKey || event.ctrlKey || event.altKey) return
       const key = event.key.toLowerCase()
-      if (key === 'escape') dismiss()
-      else if (key === 't' && pageOpen) toggleTheater()
+      const mod = event.metaKey || event.ctrlKey
+      const typing = event.target instanceof HTMLInputElement && event.target.type !== 'checkbox'
+      if (key === 'f9') runShortcut('share')
+      else if (key === 'f11' || (mod && event.shiftKey && key === 'f')) runShortcut('full-screen')
+      else if (mod && key === 'l') runShortcut('focus-url')
+      else if (key === 'f5' || (mod && key === 'r')) runShortcut('reload-page')
+      else if (key === 'escape') runShortcut('escape')
+      else if (typing || mod || event.altKey) return
+      else if (key === 't' && pageOpen && isDocked) toggleTheater()
       else if (key === 'p') togglePin()
+      else return
+      event.preventDefault()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -86,58 +114,56 @@ export function App({ info }: { info: AppInfo }) {
 
   return (
     <div className="flex h-full flex-col">
-      {!immersive && (
-        <TitleBar
-          mac={info.platform === 'darwin'}
-          fullScreen={win.fullScreen}
-          page={page.state}
-          room={roomState}
-          pinned={win.alwaysOnTop}
-          shareOpen={shareOpen}
-          addressRef={address}
-          onOpen={page.open}
-          onHome={() => {
-            void room.stop()
-            page.close()
-          }}
-          onBack={page.back}
-          onForward={page.forward}
-          onReload={page.reload}
-          onExternal={() => void window.webrecx.openExternal(page.state.url)}
-          onShare={() => setShareOpen((open) => !open)}
-          onTheater={toggleTheater}
-          onPin={togglePin}
-          onSettings={() => setSettingsOpen(true)}
-        />
-      )}
+      <TitleBar
+        fullScreen={fullScreen}
+        page={page.state}
+        room={roomState}
+        pinned={pinned}
+        panel={panel}
+        notice={theater === 'starting' ? 'Press Esc to leave theater mode' : notice}
+        addressRef={address}
+        onOpen={page.open}
+        onHome={() => {
+          void room.stop()
+          setTheater('off')
+          page.close()
+        }}
+        onGo={page.go}
+        onExternal={() => void native.openExternal(page.state.url)}
+        onShare={toggleShare}
+        onTheater={toggleTheater}
+        onPin={togglePin}
+        onSettings={() => setPanel((open) => (open === 'settings' ? null : 'settings'))}
+      />
 
-      <div className="relative min-h-0 flex-1">
-        {/* Kept mounted behind the home screen: removing it would reload the page. */}
-        <div ref={page.host} className={`absolute inset-0 bg-black ${pageOpen ? '' : 'invisible'}`} />
-        {!pageOpen && <Home onOpen={page.open} />}
-
-        {shareOpen && !immersive && (
-          <SharePanel
-            room={roomState}
-            pageOpen={pageOpen}
-            isProtected={isProtected}
-            onStart={() => void room.start(settings.fps)}
-            onStop={() => void room.stop()}
-            onTunnel={() => void room.openTunnel()}
-          />
-        )}
-
-        <div
-          role="status"
-          className={`pointer-events-none absolute bottom-6 left-1/2 z-40 max-w-[80%] -translate-x-1/2 rounded-lg bg-ivory px-4 py-2.5 font-medium text-room transition-opacity duration-200 ${toast ? 'opacity-100' : 'opacity-0'}`}
-        >
-          {toast}
+      {/* The page itself is drawn by the system, on top of everything in this row but the panel. */}
+      <div className="flex min-h-0 flex-1">
+        <div className={`relative min-w-0 flex-1 ${pageOpen && isDocked ? 'bg-black' : ''}`}>
+          {!pageOpen && <Home onOpen={page.open} />}
+          {pageOpen && !isDocked && (
+            <p className="grid h-full place-items-center p-8 text-center text-dim">
+              {page.state.title || 'The page'} is open in its own window.
+            </p>
+          )}
         </div>
-      </div>
 
-      {settingsOpen && (
-        <SettingsDialog info={info} settings={settings} onChange={save} onClose={() => setSettingsOpen(false)} />
-      )}
+        {panel && (
+          <aside style={{ width: PANEL }} className="shrink-0 overflow-y-auto border-l border-line bg-panel p-5">
+            {panel === 'share' ? (
+              <SharePanel
+                room={roomState}
+                pageOpen={pageOpen}
+                picture={picture}
+                onStart={() => void room.start()}
+                onStop={() => void room.stop()}
+                onTunnel={() => void room.openTunnel()}
+              />
+            ) : (
+              <SettingsPanel settings={settings} onChange={save} />
+            )}
+          </aside>
+        )}
+      </div>
     </div>
   )
 }

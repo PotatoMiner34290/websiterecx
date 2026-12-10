@@ -1,0 +1,26 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ui",
+  "description": "The app's own interface. Websites run in other webviews and get nothing.",
+  "webviews": ["ui"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-set-title",
+    "opener:allow-open-url",
+    "allow-start-url",
+    "allow-page-open",
+    "allow-page-close",
+    "allow-page-go",
+    "allow-page-layout",
+    "allow-page-sync",
+    "allow-sound-start",
+    "allow-sound-stop",
+    "allow-live-start",
+    "allow-live-tunnel",
+    "allow-live-stop"
+  ]
+}

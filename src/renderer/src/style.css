@@ -1,22 +1,9 @@
 @import "../../shared/theme.css";
 
-@utility drag {
-  -webkit-app-region: drag;
-}
-@utility no-drag {
-  -webkit-app-region: no-drag;
-}
-
-/* Leave room for the native window buttons on whichever side the system puts them. */
 .titlebar {
-  padding-left: max(env(titlebar-area-x, 0px), 8px);
-  padding-right: max(calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)), 8px);
+  padding-inline: 8px;
 }
+/* Room for the window buttons, which macOS draws over the app. */
 .titlebar[data-mac] {
   padding-left: 84px;
-}
-
-webview {
-  width: 100%;
-  height: 100%;
 }

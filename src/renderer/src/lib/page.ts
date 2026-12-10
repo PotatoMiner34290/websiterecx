@@ -1,136 +1,94 @@
-import type { WebviewTag } from 'electron'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { GuestState } from '../../../shared/types'
+import type { PageEvent, PageSnapshot, Picture, Shortcut } from '../../../shared/types'
 import { toUrl } from '../../../shared/url'
+import { native } from './native'
+import type { Room } from './room'
+
+const SYNC_MS = 250
 
 export interface PageState {
   open: boolean
   url: string
   title: string
   loading: boolean
-  canGoBack: boolean
-  canGoForward: boolean
-  htmlFullScreen: boolean
-  /** Any frame of the page is playing DRM-protected media. */
-  protected: boolean
+  fullScreen: boolean
+  picture: Picture
   paused: boolean
 }
 
-const INITIAL: PageState = {
+const CLOSED: PageState = {
   open: false,
   url: '',
   title: '',
   loading: false,
-  canGoBack: false,
-  canGoForward: false,
-  htmlFullScreen: false,
-  protected: false,
+  fullScreen: false,
+  picture: 'none',
   paused: false
 }
 
-/** Owns the <webview> that shows the site. */
-export function usePage(onError: (message: string) => void) {
-  const [state, setState] = useState(INITIAL)
-  const view = useRef<WebviewTag | null>(null)
-  const ready = useRef(false)
-  const pending = useRef<string | null>(null)
+/** Owns the page that shows the site, and carries messages between it and the room. */
+export function usePage(room: Room, onShortcut: (shortcut: Shortcut) => void, onError: (message: string) => void) {
+  const [state, setState] = useState(CLOSED)
+  const shortcut = useRef(onShortcut)
+  shortcut.current = onShortcut
 
-  const load = useCallback((url: string) => {
-    // Failures also arrive through did-fail-load, which carries a better message.
-    if (ready.current) view.current?.loadURL(url).catch(() => {})
-    else pending.current = url
-  }, [])
+  const isOpen = state.open
+  useEffect(() => {
+    if (!isOpen) return
+    let stopped = false
 
-  const host = useCallback(
-    (container: HTMLDivElement | null) => {
-      if (!container) return
-      const element = document.createElement('webview') as unknown as WebviewTag
-      element.setAttribute('partition', 'persist:web')
-      element.setAttribute('allowpopups', 'true')
-      element.setAttribute('src', 'about:blank')
+    const apply = (snapshot: PageSnapshot | null) => {
+      room.follow(snapshot)
+      for (const event of snapshot?.events ?? []) handle(event)
+      if (!snapshot) return
+      const { url, title, fullScreen, picture, paused } = snapshot
+      const address = url.startsWith('http') ? { url } : {}
+      setState((prev) => (prev.open ? { ...prev, ...address, title, fullScreen, picture, paused } : prev))
+    }
+    const handle = (event: PageEvent) => {
+      if (event.t === 'shortcut') shortcut.current(event.shortcut)
+      else room.onPage(event)
+    }
 
-      const patch = (next: Partial<PageState>) => setState((prev) => ({ ...prev, ...next }))
-      const syncHistory = () => patch({ canGoBack: element.canGoBack(), canGoForward: element.canGoForward() })
-      let frames = new Map<string, GuestState>()
-
-      element.addEventListener('dom-ready', () => {
-        ready.current = true
-        if (pending.current) load(pending.current)
-        pending.current = null
-      })
-      element.addEventListener('did-start-navigation', (event) => {
-        if (!event.isMainFrame || event.isInPlace) return
-        frames = new Map()
-        patch({ protected: false, paused: false })
-      })
-      element.addEventListener('did-navigate', (event) => {
-        if (event.url !== 'about:blank') patch({ url: event.url })
-        syncHistory()
-      })
-      element.addEventListener('did-navigate-in-page', (event) => {
-        if (!event.isMainFrame) return
-        patch({ url: event.url })
-        syncHistory()
-      })
-      element.addEventListener('did-start-loading', () => patch({ loading: true }))
-      element.addEventListener('did-stop-loading', () => patch({ loading: false }))
-      element.addEventListener('page-title-updated', (event) => patch({ title: event.title }))
-      element.addEventListener('enter-html-full-screen', () => patch({ htmlFullScreen: true }))
-      element.addEventListener('leave-html-full-screen', () => patch({ htmlFullScreen: false }))
-      element.addEventListener('render-process-gone', () => onError('The page crashed. Reload to continue.'))
-      element.addEventListener('did-fail-load', (event) => {
-        const aborted = event.errorCode === -3
-        if (event.isMainFrame && !aborted) onError(`Could not open that page (${event.errorDescription}).`)
-      })
-      element.addEventListener('ipc-message', (event) => {
-        if (event.channel !== 'guest:state') return
-        frames.set(String(event.frameId), event.args[0] as GuestState)
-        const all = [...frames.values()]
-        const withVideo = all.filter((frame) => frame.hasVideo)
-        patch({
-          protected: all.some((frame) => frame.protected),
-          paused: withVideo.length > 0 && withVideo.every((frame) => frame.paused)
-        })
-      })
-
-      container.append(element)
-      view.current = element
-      return () => {
-        element.remove()
-        view.current = null
-        ready.current = false
+    void (async () => {
+      while (!stopped) {
+        const snapshot = await native.page.sync(room.takeCommands()).catch(() => null)
+        if (!stopped) apply(snapshot)
+        await new Promise((resolve) => setTimeout(resolve, SYNC_MS))
       }
-    },
-    [load, onError]
-  )
+    })()
+    return () => {
+      stopped = true
+      room.follow(null)
+    }
+  }, [isOpen, room])
 
   useEffect(() => {
-    document.title = state.open && state.title ? `${state.title} · WebsiteRecX` : 'WebsiteRecX'
+    const unlisten = native.page.onLoading((loading) => setState((prev) => ({ ...prev, loading })))
+    return () => void unlisten.then((stop) => stop())
+  }, [])
+
+  useEffect(() => {
+    void native.window.setTitle(state.open && state.title ? `${state.title} · WebsiteRecX` : 'WebsiteRecX')
   }, [state.open, state.title])
 
   const open = useCallback(
     (input: string) => {
       const url = toUrl(input)
       if (!url) return
-      setState((prev) => ({ ...prev, open: true, url }))
-      load(url)
+      setState((prev) => ({ ...prev, open: true, url, loading: true }))
+      native.page.open(url).catch((error) => {
+        setState(CLOSED)
+        onError(`Could not open that page. ${error}`)
+      })
     },
-    [load]
+    [onError]
   )
 
   const close = useCallback(() => {
-    setState(INITIAL)
-    load('about:blank')
-  }, [load])
+    setState(CLOSED)
+    void native.page.close()
+  }, [])
 
-  return {
-    state,
-    host,
-    open,
-    close,
-    back: () => view.current?.goBack(),
-    forward: () => view.current?.goForward(),
-    reload: () => view.current?.reload(),
-    focus: () => view.current?.focus()
-  }
+  return { state, open, close, go: native.page.go }
 }
