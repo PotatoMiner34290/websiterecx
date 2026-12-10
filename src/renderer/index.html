@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; script-src 'self'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com" />
+  <title>WebsiteRecX</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="shell">
+
+    <header id="titlebar">
+      <div class="drag-zone"></div>
+
+      <div class="nav">
+        <button id="btn-back" class="icon" title="Back">&#x2039;</button>
+        <button id="btn-forward" class="icon" title="Forward">&#x203A;</button>
+        <button id="btn-reload" class="icon" title="Reload">&#x21bb;</button>
+
+        <form id="omni" autocomplete="off">
+          <span id="omni-lock" class="lock">&#x25CF;</span>
+          <input id="omni-input" type="text" spellcheck="false"
+                 placeholder="Paste a URL or type to search…" />
+          <button type="submit" class="go" title="Go">Go</button>
+        </form>
+        <button id="btn-external" class="icon" title="Open this page in your browser">&#x2197;</button>
+      </div>
+
+      <div class="actions">
+        <button id="btn-share" class="pill share" title="Watch together (F9)">
+          <span class="dot"></span><span class="label">Watch together</span>
+        </button>
+        <button id="btn-theater" class="icon" title="Theater mode (T)">&#x25A6;</button>
+        <button id="btn-pin" class="icon" title="Always on top (P)">&#x2191;</button>
+        <button id="btn-settings" class="icon" title="Settings">&#x2699;</button>
+
+        <div class="win-controls">
+          <button id="btn-min" title="Minimize">&#x2013;</button>
+          <button id="btn-max" title="Maximize">&#x25A2;</button>
+          <button id="btn-close" class="danger" title="Close">&#x2715;</button>
+        </div>
+      </div>
+    </header>
+
+    <main id="stage">
+      <webview id="view" src="about:blank" partition="persist:web" allowpopups></webview>
+
+      <section id="home">
+        <div class="home-inner">
+          <div class="brand">
+            <div class="logo">&#x25B6;</div>
+            <div>
+              <h1>WebsiteRecX</h1>
+              <p>Any site, in a player. Send one link, watch it together.</p>
+            </div>
+          </div>
+
+          <form id="home-form" autocomplete="off">
+            <input id="home-input" type="text" spellcheck="false"
+                   placeholder="netflix.com  ·  crunchyroll.com  ·  any URL" />
+            <button type="submit">Open</button>
+          </form>
+
+          <div class="services" id="services"></div>
+
+          <div class="together">
+            <span class="together-label">Watch together</span>
+            <button type="button" id="home-share">Start a live room</button>
+            <button type="button" data-external="https://www.teleparty.com/">Teleparty</button>
+            <button type="button" data-external="https://www.disneyplus.com/groupwatch">Disney+ GroupWatch</button>
+            <button type="button" data-external="https://www.primevideo.com/watchparty">Prime Watch Party</button>
+          </div>
+
+          <div class="notice">
+            <strong>DRM services won't play here.</strong>
+            Netflix, Crunchyroll, Disney+, Prime Video and Max need Google's
+            Widevine module, which Electron doesn't ship — the page loads, then
+            the video reports itself unavailable. Use <strong>↗</strong> to open
+            the same page in your browser, or the sync buttons above. Everything
+            unprotected — YouTube, Twitch, Vimeo, self-hosted video — plays and
+            shares normally.
+          </div>
+
+          <div class="shortcuts">
+            <span><kbd>F9</kbd> watch together</span>
+            <span><kbd>F11</kbd> fullscreen</span>
+            <span><kbd>T</kbd> theater</span>
+            <span><kbd>Esc</kbd> close</span>
+          </div>
+        </div>
+      </section>
+
+      <div id="theater-hint" hidden>Press <kbd>Esc</kbd> to exit theater mode</div>
+    </main>
+
+    <div id="live-dock" hidden>
+      <span class="live-dot"></span>
+      <strong>LIVE</strong>
+      <span id="live-viewers">0 watching</span>
+      <button id="live-copy" class="ghost small">Copy link</button>
+      <button id="live-stop" class="stop small">Stop</button>
+    </div>
+  </div>
+
+  <!-- share panel -->
+  <div id="share-panel" hidden>
+    <header>
+      <h2>Watch together</h2>
+      <button id="share-close" class="icon">&#x2715;</button>
+    </header>
+
+    <div class="share-body">
+      <div id="share-idle">
+        <p class="share-lead">
+          Starts a live view of <em>this window only</em>. Friends open the link in
+          any browser — no install, no screen sharing, no Discord.
+        </p>
+        <button id="share-start" class="primary wide">Start live room</button>
+        <p class="share-hint" id="share-idle-hint"></p>
+      </div>
+
+      <div id="share-active" hidden>
+        <label class="share-label">Share this link</label>
+        <div class="link-row">
+          <input id="share-link" type="text" readonly />
+          <button id="share-copy-link" class="ghost small">Copy</button>
+        </div>
+
+        <div class="share-meta">
+          <span id="share-count">0 watching</span>
+          <span id="share-mode">Local network</span>
+        </div>
+
+        <button id="share-public" class="ghost wide">Get an internet link (tunnel)</button>
+        <p class="share-hint" id="share-public-hint">
+          Friends on the same network can use the link above. For friends
+          elsewhere, start a tunnel — it needs <code>cloudflared</code> installed.
+        </p>
+
+        <button id="share-stop" class="stop wide">Stop sharing</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- settings -->
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card">
+      <header>
+        <h2>Settings</h2>
+        <button id="modal-close" class="icon">&#x2715;</button>
+      </header>
+
+      <div class="modal-body">
+        <label class="row">
+          <span>Stream frame rate</span>
+          <select id="opt-fps">
+            <option value="30">30 fps</option>
+            <option value="60">60 fps</option>
+          </select>
+        </label>
+
+        <label class="row toggle">
+          <span>
+            Disable hardware acceleration
+            <small>Compatibility fallback for dropped or black video. Needs a restart.</small>
+          </span>
+          <input id="opt-gpu" type="checkbox" />
+        </label>
+
+        <div class="meta"><span id="meta-versions"></span></div>
+      </div>
+
+      <footer>
+        <button id="modal-done" class="primary">Done</button>
+      </footer>
+    </div>
+  </div>
+
+  <div id="toast" hidden></div>
+
+  <script src="vendor/peerjs.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

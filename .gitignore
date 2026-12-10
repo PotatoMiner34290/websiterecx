@@ -1,0 +1,7 @@
+node_modules/
+dist/
+out/
+ecs/
+*.webm
+*.log
+docs/ecs-*.png

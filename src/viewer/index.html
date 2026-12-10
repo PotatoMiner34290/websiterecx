@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WebsiteRecX — live</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; background: #08080a; color: #eaeaf2;
+    font: 14px/1.4 "Segoe UI", system-ui, sans-serif; overflow: hidden;
+  }
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; background: #000; }
+  video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  #veil {
+    position: fixed; inset: 0; display: grid; place-items: center; text-align: center;
+    background: radial-gradient(600px 400px at 50% 40%, #16161f, #08080a 70%);
+    z-index: 5; transition: opacity .25s;
+  }
+  #veil.hide { opacity: 0; pointer-events: none; }
+  .veil-inner { max-width: 420px; padding: 24px; }
+  .pulse {
+    width: 46px; height: 46px; border-radius: 50%; margin: 0 auto 18px;
+    background: linear-gradient(140deg, #3f7dff, #a13bff);
+    display: grid; place-items: center; font-size: 18px; color: #fff;
+    animation: breathe 2.4s ease-in-out infinite;
+  }
+  @keyframes breathe { 50% { transform: scale(1.08); opacity: .85; } }
+  h1 { font-size: 17px; margin: 0 0 6px; font-weight: 600; }
+  p { margin: 0; color: #8d8d9e; font-size: 12.5px; }
+  #bar {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 6px;
+    padding: 7px 9px; border-radius: 999px;
+    background: rgba(14, 14, 19, .82); border: 1px solid #26262f;
+    backdrop-filter: blur(10px); z-index: 10;
+    opacity: 0; transition: opacity .2s;
+  }
+  body:hover #bar, #bar:focus-within { opacity: 1; }
+  #bar button {
+    width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer;
+    background: transparent; color: #cfcfdc; font-size: 15px; display: grid; place-items: center;
+  }
+  #bar button:hover { background: #23232e; color: #fff; }
+  #stats { color: #6d6d7b; font-size: 11.5px; padding: 0 10px; white-space: nowrap; }
+  #err { color: #ff9aa2; }
+</style>
+</head>
+<body>
+  <div id="stage"><video id="video" playsinline autoplay></video></div>
+
+  <div id="veil">
+    <div class="veil-inner">
+      <div class="pulse">&#x25B6;</div>
+      <h1 id="veil-title">Connecting to the room…</h1>
+      <p id="veil-text">Waiting for the host to start sending.</p>
+    </div>
+  </div>
+
+  <div id="bar">
+    <button id="playpause" title="Play / pause for everyone">&#x23F8;</button>
+    <button id="mute" title="Mute">&#x1F50A;</button>
+    <span id="stats">—</span>
+    <button id="fullscreen" title="Fullscreen">&#x26F6;</button>
+  </div>
+
+  <script src="/peerjs.min.js"></script>
+  <script src="/viewer.js"></script>
+</body>
+</html>
